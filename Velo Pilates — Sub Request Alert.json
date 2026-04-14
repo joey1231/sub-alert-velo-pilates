@@ -1,0 +1,463 @@
+{
+  "name": "Velo Pilates — Sub Request Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "8e936410-b217-46e7-89b2-b473ba02da7b",
+        "formTitle": "Velo Pilates — Sub Request",
+        "formDescription": "Submit a substitution request. Dates/times are interpreted in studio time (America/Los_Angeles).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Instructor Name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Date/Time of Class (studio time)",
+              "fieldType": "dateTime",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Class Type",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Mat"
+                  },
+                  {
+                    "option": "Reformer"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reason for Absence",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b60f1d35-1696-4e54-9f6f-20271d4d8b5f",
+      "name": "Trigger: Sub Request Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2,
+      "position": [
+        192,
+        272
+      ],
+      "webhookId": "8e936410-b217-46e7-89b2-b473ba02da7b"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Code node: Set: Format Date for Humans\n//const { DateTime } = require('luxon');\nconst crypto = require('crypto');\n\n// --- Ordinal suffix helper: 1 -> 'st', 2 -> 'nd', 3 -> 'rd', 11 -> 'th', 21 -> 'st' ---\nfunction ordinalSuffix(n) {\n  const s = ['th', 'st', 'nd', 'rd'];\n  const v = n % 100;\n  return s[(v - 20) % 10] || s[v] || s[0];\n}\n\n// Normalize form field names (Form Trigger uses the human label as key).\nconst instructor_name = $json['Instructor Name'] || $json.instructor_name;\nconst raw             = $json['Date/Time of Class (studio time)'] || $json['Date/Time of Class'] || $json.class_datetime;\nconst class_type      = $json['Class Type'] || $json.class_type;\nconst reasonRawIn     = $json['Reason for Absence'] || $json.reason || '';\n// Strip angle brackets to guard against HTML injection in email body.\nconst reason          = String(reasonRawIn).replace(/[<>]/g, '');\n\nconst tz =  'America/Los_Angeles';\nconst dt = DateTime.fromISO(raw, { zone: tz });\n\nconst weekday = dt.toFormat('cccc');      // \"Monday\"\nconst month   = dt.toFormat('LLL');       // \"Oct\"\nconst day     = dt.day;                   // 12\nconst suffix  = ordinalSuffix(day);       // \"th\"\nconst time    = dt.toFormat('h:mm a');    // \"5:00 PM\"\n\nconst formatted_date = `${weekday}, ${month} ${day}${suffix} at ${time}`;\n// -> \"Monday, Oct 12th at 5:00 PM\"\n\n// Idempotency key for the Slack button + dedupe.\nconst request_id = crypto\n  .createHash('sha1')\n  .update(`${instructor_name}|${raw}`)\n  .digest('hex');\n\nconst is_past = dt < DateTime.now().setZone(tz);\n\nreturn {\n  instructor_name,\n  class_datetime: raw,\n  class_type,\n  reason,\n  formatted_date,\n  pretty_datetime: formatted_date,\n  request_id,\n  iso_utc: dt.toUTC().toISO(),\n  is_past,\n};\n"
+      },
+      "id": "8dd05c43-dae7-4fc9-a46d-ab74e74b76a9",
+      "name": "Set: Format Date for Humans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-reformer",
+              "leftValue": "={{ $json.class_type }}",
+              "rightValue": "Reformer",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0caad390-2129-4b81-918f-a27aa07dce22",
+      "name": "IF: Class Type = Reformer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        672,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "u1",
+              "name": "subject_prefix",
+              "value": "[URGENT: REFORMER] ",
+              "type": "string"
+            },
+            {
+              "id": "u2",
+              "name": "slack_header_emoji",
+              "value": "🚨",
+              "type": "string"
+            },
+            {
+              "id": "u3",
+              "name": "slack_header_color",
+              "value": "#DC2626",
+              "type": "string"
+            },
+            {
+              "id": "u4",
+              "name": "is_urgent",
+              "value": "={{ true }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "bc9e6191-d892-41ae-8eb3-0a9e8bf3168d",
+      "name": "Set: Urgent Reformer Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        912,
+        144
+      ],
+      "notesInFlow": true,
+      "notes": "TRUE branch — Reformer requires special cert, flag as urgent."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "subject_prefix",
+              "value": "[SUB REQUEST] ",
+              "type": "string"
+            },
+            {
+              "id": "s2",
+              "name": "slack_header_emoji",
+              "value": "🧘",
+              "type": "string"
+            },
+            {
+              "id": "s3",
+              "name": "slack_header_color",
+              "value": "#059669",
+              "type": "string"
+            },
+            {
+              "id": "s4",
+              "name": "is_urgent",
+              "value": "={{ false }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f9e9f63a-49fb-4d52-b01a-7612eba6f9a9",
+      "name": "Set: Standard Mat Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        912,
+        384
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5e0965c4-abaf-4155-9960-17b7d55ca050",
+      "name": "Merge: Continue with Context",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1152,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hooks.slack.com/services/REPLACE_WITH_YOUR_STAFF_WEBHOOK_URL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"{{ $json.subject_prefix }}Sub needed: {{ $json.instructor_name }} — {{ $json.formatted_date }}\",\n  \"blocks\": [\n    {\n      \"type\": \"header\",\n      \"text\": {\n        \"type\": \"plain_text\",\n        \"text\": \"{{ $json.slack_header_emoji }} {{ $json.subject_prefix }}Sub Needed at {{  'Velo Pilates' }}\",\n        \"emoji\": true\n      }\n    },\n    {\n      \"type\": \"section\",\n      \"fields\": [\n        { \"type\": \"mrkdwn\", \"text\": \"*Instructor:*\\n{{ $json.instructor_name }}\" },\n        { \"type\": \"mrkdwn\", \"text\": \"*When:*\\n{{ $json.formatted_date }}\" },\n        { \"type\": \"mrkdwn\", \"text\": \"*Class Type:*\\n{{ $json.class_type }}\" },\n        { \"type\": \"mrkdwn\", \"text\": \"*Reason:*\\n{{ $json.reason || '_not provided_' }}\" }\n      ]\n    },\n    {\n      \"type\": \"actions\",\n      \"elements\": [\n        {\n          \"type\": \"button\",\n          \"style\": \"primary\",\n          \"text\": { \"type\": \"plain_text\", \"text\": \"✋ I can cover this\", \"emoji\": true },\n          \"value\": \"{{ $json.request_id }}\",\n          \"action_id\": \"cover_sub_request\"\n        }\n      ]\n    },\n    { \"type\": \"divider\" },\n    {\n      \"type\": \"context\",\n      \"elements\": [\n        { \"type\": \"mrkdwn\", \"text\": \"_Please respond quickly — studio capacity is limited._ · Request ID: `{{ $json.request_id }}`\" }\n      ]\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "d32f504b-64f1-4df9-9c5a-38e52ee4b036",
+      "name": "Slack: Notify Staff Pool",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1392,
+        160
+      ],
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "no-reply@velopilates.com",
+        "toEmail": "=joeydngcng1231@gmail.com",
+        "subject": "={{ $json.subject_prefix }}{{ $json.instructor_name }} — {{ $json.formatted_date }}",
+        "html": "=<div style=\"font-family: -apple-system, Segoe UI, Roboto, sans-serif; max-width: 560px;\">\n  <h2 style=\"color:{{ $json.slack_header_color }}; margin-bottom: 4px;\">\n    {{ $json.slack_header_emoji }} {{ $json.subject_prefix }}Sub Request\n  </h2>\n  <p style=\"color:#555; margin-top:0;\">{{  'Velo Pilates' }} — Instructor Substitution Alert</p>\n\n  {{ $json.is_urgent ? '<div style=\"background:#FEE2E2;border-left:4px solid #DC2626;padding:12px;margin:12px 0;\"><strong style=\"color:#B91C1C;\">Priority: Reformer coverage required.</strong><br/>Only Reformer-certified instructors should claim this slot.</div>' : '' }}\n\n  <table cellpadding=\"8\" style=\"border-collapse: collapse; width: 100%;\">\n    <tr><td><strong>Instructor</strong></td><td>{{ $json.instructor_name }}</td></tr>\n    <tr><td><strong>Class Date/Time</strong></td><td>{{ $json.formatted_date }}</td></tr>\n    <tr><td><strong>Class Type</strong></td><td>{{ $json.class_type }}</td></tr>\n    <tr><td><strong>Reason</strong></td><td>{{ $json.reason || '<em>Not provided</em>' }}</td></tr>\n    <tr><td><strong>Request ID</strong></td><td><code>{{ $json.request_id }}</code></td></tr>\n  </table>\n\n  <p style=\"margin-top:16px;\">\n    The staff pool has been notified on Slack. Please follow up if no one has claimed the slot within 30 minutes.\n  </p>\n</div>",
+        "options": {
+          "appendAttribution": false,
+          "priority": "high"
+        }
+      },
+      "id": "3c40ba0c-10d6-48d5-833c-d13b0c886262",
+      "name": "Email: Notify Studio Manager",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1392,
+        368
+      ],
+      "webhookId": "544bacf7-3e11-4e50-af73-4c49cdb88bd7",
+      "credentials": {
+        "smtp": {
+          "id": "15I8TtSrEk2pnXs6",
+          "name": "SMTP account 2"
+        }
+      },
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-slack-err",
+              "leftValue": "={{ $('Slack: Notify Staff Pool').item.json.ok === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "exists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-email-err",
+              "leftValue": "={{ $(\"Email: Notify Studio Manager\").isExecuted && !!($(\"Email: Notify Studio Manager\").item.json.error || $(\"Email: Notify Studio Manager\").item.error) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "50672e3c-dff7-4f2e-95f8-1a6ee9ec27eb",
+      "name": "IF: Any Notification Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://hooks.slack.com/services/REPLACE_WITH_YOUR_SLACK_WEBHOOK_URL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"username\": \"n8n Ops\",\n  \"text\": \":rotating_light: Sub Alert notification failure for {{ $('Trigger: Sub Request Form').item.json['Instructor Name'] }}\",\n  \"attachments\": [\n    {\n      \"color\": \"#c3352a\",\n      \"title\": \"Velo Pilates — Sub Alert: partial failure\",\n      \"fields\": [\n        { \"title\": \"Instructor\",  \"value\": \"{{ $('Trigger: Sub Request Form').item.json['Instructor Name'] }}\", \"short\": true },\n        { \"title\": \"When\",        \"value\": \"{{ $('Set: Format Date for Humans').item.json.formatted_date }}\", \"short\": true },\n        { \"title\": \"Class Type\",  \"value\": \"{{ $('Trigger: Sub Request Form').item.json['Class Type'] }}\", \"short\": true },\n        { \"title\": \"Slack error\", \"value\": \"{{ $('Slack: Notify Staff Pool').isExecuted ? (($('Slack: Notify Staff Pool').first().json.data === 'ok' || $('Slack: Notify Staff Pool').first().json.ok === true) ? 'ok' : 'failed') : 'skipped' }}\", \"short\": false },\n        { \"title\": \"Email error\", \"value\": \"{{ $('Email: Notify Studio Manager').isExecuted ? ($('Email: Notify Studio Manager').first().json.error ? $('Email: Notify Studio Manager').first().json.error : 'ok') : 'skipped' }}\", \"short\": false }\n      ],\n      \"footer\": \"workflow: Velo Pilates — Sub Request Alert\"\n    }\n  ]\n}\n",
+        "options": {}
+      },
+      "id": "c2a94426-c75a-46de-83fc-26fa2f35f03f",
+      "name": "Error: Notify Ops Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1888,
+        272
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Trigger: Sub Request Form": {
+      "main": [
+        [
+          {
+            "node": "Set: Format Date for Humans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Format Date for Humans": {
+      "main": [
+        [
+          {
+            "node": "IF: Class Type = Reformer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Class Type = Reformer?": {
+      "main": [
+        [
+          {
+            "node": "Set: Urgent Reformer Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set: Standard Mat Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Urgent Reformer Context": {
+      "main": [
+        [
+          {
+            "node": "Merge: Continue with Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set: Standard Mat Context": {
+      "main": [
+        [
+          {
+            "node": "Merge: Continue with Context",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge: Continue with Context": {
+      "main": [
+        [
+          {
+            "node": "Slack: Notify Staff Pool",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email: Notify Studio Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: Notify Staff Pool": {
+      "main": [
+        [
+          {
+            "node": "IF: Any Notification Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email: Notify Studio Manager": {
+      "main": [
+        [
+          {
+            "node": "IF: Any Notification Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Any Notification Failed?": {
+      "main": [
+        [
+          {
+            "node": "Error: Notify Ops Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "ab5aed06-9111-485e-b069-229ea82f9f35",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4bf672f1b727d007d29f02266598c9ea41c40b80fb034305c5c83e5174bf7304"
+  },
+  "id": "y98OpXq2kBRSQyA5",
+  "tags": [
+    {
+      "updatedAt": "2026-04-14T03:03:42.841Z",
+      "createdAt": "2026-04-14T03:03:42.841Z",
+      "id": "wlliAO5IZKfX4t7W",
+      "name": "velo-pilates"
+    }
+  ]
+}
